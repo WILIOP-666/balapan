@@ -1,0 +1,122 @@
+-- ServerScriptService/Agent/MatchmakerAgent
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+
+local GameConfig = require(ReplicatedStorage.Modules.GameConfig)
+local RemoteEvents = ReplicatedStorage.RemoteEvents
+
+local LobbyEvents = RemoteEvents.Lobby
+local MatchEvents = RemoteEvents.Match
+local TimerEvents = ReplicatedStorage.RemoteEvents.Timer
+
+local lobbies = {} -- { [string]: { Players: {Player}, Countdown: number | nil } }
+
+-- Inisialisasi state lobi dari GameConfig
+for lobbyName, config in pairs(GameConfig.Lobbies) do
+	lobbies[lobbyName] = {
+		Players = {},
+		Countdown = nil,
+		Config = config,
+	}
+end
+
+-- Fungsi untuk update semua client tentang keadaan lobi
+local function broadcastLobbyState(lobbyName)
+	local lobby = lobbies[lobbyName]
+	if not lobby then return end
+
+	local playerUserIds = {}
+	for _, player in ipairs(lobby.Players) do
+		table.insert(playerUserIds, player.UserId)
+	end
+
+	LobbyEvents.LobbyStateUpdate:FireAllClients(lobbyName, {
+		PlayerCount = #lobby.Players,
+		Capacity = lobby.Config.Capacity,
+		PlayerUserIds = playerUserIds,
+		CountdownRemaining = lobby.Countdown,
+	})
+end
+
+-- Fungsi untuk memulai countdown pertandingan
+local function startMatchCountdown(lobbyName)
+	local lobby = lobbies[lobbyName]
+	if not lobby or lobby.Countdown then return end -- Sudah countdown
+
+	lobby.Countdown = lobby.Config.CountdownSeconds
+	broadcastLobbyState(lobbyName)
+
+	for i = lobby.Countdown, 0, -1 do
+		MatchEvents.MatchCountdown:FireAllClients(lobbyName, i)
+		if i > 0 then
+			task.wait(1)
+		end
+	end
+
+	lobby.Countdown = nil
+	TimerEvents.StartEvent:FireAllClients(lobbyName)
+    TimerEvents.TimerRemote:FireAllClients("Start")
+
+	-- TODO: Di sini DuelAgent/TeleportAgent akan mengambil alih
+	-- Untuk saat ini, kita kosongkan lobi agar bisa dipakai lagi
+	lobby.Players = {}
+	broadcastLobbyState(lobbyName)
+end
+
+-- Handler saat pemain meminta masuk lobi
+local function onRequestJoinLobby(player, lobbyName)
+	local lobby = lobbies[lobbyName]
+	if not lobby then
+		-- Kirim error ke client jika lobi tidak ada
+		RemoteEvents.System.Error:FireClient(player, "Lobby '" .. lobbyName .. "' tidak ditemukan.")
+		return
+	end
+
+	-- Cek apakah pemain sudah di lobi lain
+	for _, otherLobby in pairs(lobbies) do
+		for _, p in ipairs(otherLobby.Players) do
+			if p == player then
+				RemoteEvents.System.Error:FireClient(player, "Anda sudah berada di dalam lobi.")
+				return
+			end
+		end
+	end
+
+	if #lobby.Players >= lobby.Config.Capacity then
+		RemoteEvents.System.Error:FireClient(player, "Lobi sudah penuh.")
+		return
+	end
+
+	table.insert(lobby.Players, player)
+	broadcastLobbyState(lobbyName)
+
+	if #lobby.Players == lobby.Config.Capacity then
+		startMatchCountdown(lobbyName)
+	end
+end
+
+-- Handler saat pemain meninggalkan lobi
+local function onLeaveLobby(player)
+	for lobbyName, lobby in pairs(lobbies) do
+		for i, p in ipairs(lobby.Players) do
+			if p == player then
+				table.remove(lobby.Players, i)
+				-- Hentikan countdown jika lobi tidak lagi penuh
+				if lobby.Countdown then
+					lobby.Countdown = nil
+				end
+				broadcastLobbyState(lobbyName)
+				return
+			end
+		end
+	end
+end
+
+
+-- Koneksikan event
+LobbyEvents.RequestJoinLobby.OnServerEvent:Connect(onRequestJoinLobby)
+LobbyEvents.LeaveLobby.OnServerEvent:Connect(onLeaveLobby)
+Players.PlayerRemoving:Connect(onLeaveLobby) -- Anggap keluar game = keluar lobi
+
+print("MatchmakerAgent siap.")

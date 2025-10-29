@@ -1,0 +1,57 @@
+-- ReplicatedStorage/Modules/GameConfig
+-- Semua pengaturan game terpusat (dibaca server & client)
+
+local GameConfig = {}
+
+-- Match & Lobby
+GameConfig.Lobbies = {
+	-- key = nama model lobby di Workspace/Elevators
+	Duo = {
+		Capacity = 2,
+		CountdownSeconds = 5,
+		PlaceId = 0,            -- 0 = arena lokal; isi PlaceId lain jika teleport antar-place
+		ArenaName = "Arena_Duo",-- nama arena/SpawnLocation set server
+	},
+	Solo = { Capacity = 1, CountdownSeconds = 3, PlaceId = 0, ArenaName = "Arena_Solo" },
+	Trio = { Capacity = 3, CountdownSeconds = 5, PlaceId = 0, ArenaName = "Arena_Trio" },
+	Quad = { Capacity = 4, CountdownSeconds = 5, PlaceId = 0, ArenaName = "Arena_Quad" },
+}
+
+-- Penilaian Duel
+GameConfig.Score = {
+	WinPoints   = 3,
+	LossPoints  = 0,
+	DrawPoints  = 1,
+	RatingELO   = { K = 24, Base = 1000 },  -- opsional
+}
+
+-- Stopwatch / timer
+GameConfig.Timer = {
+	MinValidSeconds = 20,  -- minimal waktu agar dianggap valid (anti-cheat kasar)
+}
+
+-- Speed tool (sinkron dgn SpeedUp LocalScript)
+GameConfig.Speed = {
+	EquipSpeed  = 50,
+	BoostSpeed  = 80,
+	BoostDur    = 1.8,
+	FovTarget   = 160,
+	Cooldown    = 3,
+}
+
+-- DataStore
+GameConfig.DataStore = {
+	Name = "PvP_Leaderboard_V1",
+	Scope = "global", -- atau "dev"
+	Keys = {
+		Stats = "STATS_",     -- STATS_<userId> → {Wins, Losses, Rating, BestTime}
+	},
+}
+
+-- Leaderboard tampilan (berapa entry disiarkan ke UI)
+GameConfig.Leaderboard = {
+	MaxEntries = 50,
+	SortBy = "BestTime",     -- "BestTime" atau "Wins"
+}
+
+return GameConfig

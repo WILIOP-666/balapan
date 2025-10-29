@@ -1,0 +1,105 @@
+-- ReplicatedStorage/Modules/DataStoreHub
+-- Helper aman untuk menyimpan & mengambil data leaderboard/ stats pemain
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
+
+local DS_NAME = GameConfig.DataStore.Name
+local DS_SCOPE = GameConfig.DataStore.Scope
+local KEY_STATS_PREFIX = GameConfig.DataStore.Keys.Stats
+
+local store = DataStoreService:GetDataStore(DS_NAME, DS_SCOPE)
+
+local DataStoreHub = {}
+
+export type PlayerStats = {
+	Wins: number,
+	Losses: number,
+	Rating: number,
+	BestTime: number, -- detik; 0 jika belum ada
+}
+
+local DEFAULT: PlayerStats = {
+	Wins = 0, Losses = 0, Rating = 1000, BestTime = 0
+}
+
+local function keyStats(userId: number): string
+	return KEY_STATS_PREFIX .. tostring(userId)
+end
+
+function DataStoreHub.LoadStatsAsync(userId: number): PlayerStats
+	local ok, data = pcall(function()
+		return store:GetAsync(keyStats(userId))
+	end)
+	if ok and typeof(data) == "table" then
+		-- pastikan field lengkap
+		for k, v in pairs(DEFAULT) do
+			if data[k] == nil then data[k] = v end
+		end
+		return data :: PlayerStats
+	end
+	return table.clone(DEFAULT) :: PlayerStats
+end
+
+function DataStoreHub.SaveStatsAsync(userId: number, stats: PlayerStats)
+	local function update(old)
+		old = old or {}
+		for k, v in pairs(DEFAULT) do
+			if old[k] == nil then old[k] = v end
+		end
+		for k, v in pairs(stats) do
+			old[k] = v
+		end
+		return old
+	end
+	pcall(function()
+		store:UpdateAsync(keyStats(userId), update)
+	end)
+end
+
+function DataStoreHub.AddWin(userId: number)
+	local stats = DataStoreHub.LoadStatsAsync(userId)
+	stats.Wins += 1
+	DataStoreHub.SaveStatsAsync(userId, stats)
+end
+
+function DataStoreHub.AddLoss(userId: number)
+	local stats = DataStoreHub.LoadStatsAsync(userId)
+	stats.Losses += 1
+	DataStoreHub.SaveStatsAsync(userId, stats)
+end
+
+function DataStoreHub.UpdateBestTime(userId: number, newTime: number)
+	if typeof(newTime) ~= "number" or newTime <= 0 then return end
+	local stats = DataStoreHub.LoadStatsAsync(userId)
+	if stats.BestTime == 0 or newTime < stats.BestTime then
+		stats.BestTime = newTime
+		DataStoreHub.SaveStatsAsync(userId, stats)
+	end
+end
+
+function DataStoreHub.GetTopBy(fieldName: "BestTime" | "Wins", limit: number): { [number]: {UserId: number, Stats: PlayerStats} }
+	-- Catatan: Ini placeholder logika agregasi lokal; untuk ranking global sesungguhnya,
+	-- gunakan OrderedDataStore. Namun untuk MVP kita kumpulkan dari pemain online.
+	local results = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local s = DataStoreHub.LoadStatsAsync(plr.UserId)
+		table.insert(results, { UserId = plr.UserId, Stats = s })
+	end
+	if fieldName == "BestTime" then
+		table.sort(results, function(a,b)
+			local A = a.Stats.BestTime == 0 and math.huge or a.Stats.BestTime
+			local B = b.Stats.BestTime == 0 and math.huge or b.Stats.BestTime
+			return A < B
+		end)
+	else
+		table.sort(results, function(a,b) return a.Stats.Wins > b.Stats.Wins end)
+	end
+	limit = math.max(1, math.min(limit, #results))
+	local out = {}
+	for i = 1, limit do out[i] = results[i] end
+	return out
+end
+
+return DataStoreHub
